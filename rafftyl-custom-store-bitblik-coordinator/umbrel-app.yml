@@ -2,7 +2,7 @@ manifestVersion: 1
 id: rafftyl-custom-store-bitblik-coordinator
 category: bitcoin
 name: BitBlik Coordinator
-version: "0.13.0-umbrel.2"
+version: "0.13.0-umbrel.3"
 tagline: Coordinate BLIK and Lightning trades over Nostr
 description: >-
   Run a BitBlik coordinator backed by Allod (ldk-server), Umbrel Lightning Node
@@ -33,5 +33,6 @@ defaultPassword: ""
 submitter: rafftyl
 submission: https://github.com/rafftyl/custom-umbrel-app-store
 releaseNotes: >-
-  Adds an optional routing fee ceiling for new taker payouts. Existing payment
-  attempts retain their saved fee limits; see the package README.
+  Adds Allod (ldk-server) support using modern v2 request-bound macaroons and
+  drops the mandatory Umbrel Lightning Node dependency so operators can run
+  BitBlik with Allod, LND, or NWC; see the package README.

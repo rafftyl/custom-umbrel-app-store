@@ -12,7 +12,7 @@ Docker on x86-64; actual Umbrel UI, live wallet and payment acceptance remain
 outstanding. Do not send production funds based solely on the smoke test.
 
 Pinned registry images:
-- Coordinator: `ghcr.io/rafftyl/bitblik-coordinator@sha256:23a8085b9754ebd673bf36bfe3a1b8195cae9518df79926ca54787f03a2a4fa9`, custom x64 build at source revision `0ae85a4537bac75b7ff1ab01dfe74b1795160e79` (base `3311c2b`).
+- Coordinator: `ghcr.io/rafftyl/bitblik-coordinator@sha256:b6254410a8291a379fac182c9a9d7a77f83f0f3b3e1c2dfc938fbbdf8d0ce0f2`, custom x64 build at source revision `075050f3217555538dc97d556de1b20f417b575a` (base `0ae85a4`).
 - Dashboard and PostgreSQL: unchanged from the initial package; see `docker-compose.yml`.
 
 ## 1. Install through your community store

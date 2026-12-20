@@ -73,8 +73,10 @@ attempts are finished.
        SELECT status, count(*) FROM offers
        WHERE status NOT IN ('takerPaid','expired','cancelled','expiredBlik','expiredSatoshi')
        GROUP BY status;
-       SELECT count(*) AS pending_intents FROM pending_offer_intents WHERE status NOT IN ('completed','failed','cancelled','expired');
-       SELECT status, count(*) FROM outgoing_payment_attempts WHERE status NOT IN ('succeeded','failed') GROUP BY status;
+       SELECT count(*) AS pending_intents FROM pending_offer_intents;
+       SELECT state, backend_type, count(*) FROM outgoing_payment_attempts
+       WHERE state NOT IN ('succeeded','failed')
+       GROUP BY state, backend_type;
      "
    ```
 
