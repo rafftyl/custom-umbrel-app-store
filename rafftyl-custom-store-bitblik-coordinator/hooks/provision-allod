@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Run explicitly on the Umbrel host after install; never run by app startup.
+set -euo pipefail
+umask 077
+
+base="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/data/coordinator"
+macaroon_name="${1:-bitblik-coordinator-$(openssl rand -hex 4)}"
+case "$macaroon_name" in
+  *[!A-Za-z0-9._-]*|'')
+    echo 'Invalid macaroon name; use letters, digits, ., _, or -.' >&2
+    exit 1
+    ;;
+esac
+
+[ -d "$base" ] || { echo 'Install/start the app first.' >&2; exit 1; }
+[ ! -e "$base/ldk-server.macaroon" ] || { echo 'ldk-server macaroon already exists; refusing to replace it.' >&2; exit 1; }
+
+if [ -n "${ALLOD_LDK_CONTAINER:-}" ]; then
+  running="$(docker inspect --format '{{.State.Running}}' "$ALLOD_LDK_CONTAINER" 2>/dev/null || true)"
+  [ "$running" = 'true' ] || { echo "Specified ALLOD_LDK_CONTAINER is not running: $ALLOD_LDK_CONTAINER" >&2; exit 1; }
+  container="$ALLOD_LDK_CONTAINER"
+else
+  mapfile -t containers < <(docker ps -q --filter label=com.docker.compose.project=allod --filter label=com.docker.compose.service=ldk-server)
+  if [ "${#containers[@]}" -eq 0 ]; then
+    mapfile -t candidates < <(docker ps -q --filter label=com.docker.compose.service=ldk-server)
+    containers=()
+    for candidate in "${candidates[@]}"; do
+      image="$(docker inspect --format '{{.Config.Image}}' "$candidate" 2>/dev/null || true)"
+      case "$image" in
+        *allod-ldk-server*) containers+=("$candidate") ;;
+      esac
+    done
+  fi
+  [ "${#containers[@]}" -eq 1 ] || {
+    echo 'Expected exactly one running Allod ldk-server container. Set ALLOD_LDK_CONTAINER=<name> if using a custom container name.' >&2
+    exit 1
+  }
+  container="${containers[0]}"
+fi
+
+container_name="$(docker inspect --format '{{.Name}}' "$container" | sed 's#^/##')"
+ldk_port="${ALLOD_LDK_PORT:-3536}"
+
+json_tmp="$(mktemp "$base/.ldk-create.XXXXXX")"
+mac_tmp="$(mktemp "$base/.ldk-macaroon.XXXXXX")"
+id_tmp="$(mktemp "$base/.ldk-macaroon-id.XXXXXX")"
+cert_tmp="$(mktemp "$base/.ldk-tls.XXXXXX")"
+trap 'rm -f "$json_tmp" "$mac_tmp" "$id_tmp" "$cert_tmp"' EXIT
+
+# Copy the TLS certificate first so we fail before minting a macaroon if /data/tls.crt is missing.
+docker cp "$container:/data/tls.crt" "$cert_tmp" >/dev/null
+grep -q 'BEGIN CERTIFICATE' "$cert_tmp" || { echo 'Copied /data/tls.crt does not look like a PEM certificate.' >&2; exit 1; }
+
+echo "Creating restricted ldk-server macaroon '$macaroon_name' in $container_name."
+echo 'These permissions permit Lightning payments and hold invoice management, not on-chain spending, channel management, or admin access.'
+
+# Reads /data/config.toml and admin.macaroon strictly inside the Allod container;
+# only the newly minted least-privilege macaroon token is returned.
+docker exec --user 1000:1000 "$container" ldk-server-cli \
+  -c /data/config.toml -b "127.0.0.1:${ldk_port}" \
+  create-macaroon "$macaroon_name" \
+  --permissions \
+    node:read \
+    invoices:create \
+    payments:claim \
+    payments:send \
+    payments:read \
+    utilities:read \
+    events:read > "$json_tmp"
+
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$json_tmp" "$mac_tmp" "$id_tmp" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], 'r', encoding='utf-8'))
+token = (data.get('token') or '').strip()
+mac = data.get('macaroon') or {}
+mac_id = str(mac.get('id') or '').strip()
+mac_name = str(mac.get('name') or '').strip()
+if not token or not mac_id:
+    raise SystemExit('Unexpected create-macaroon response: missing token or macaroon.id')
+with open(sys.argv[2], 'w', encoding='utf-8') as f:
+    f.write(token + '\n')
+with open(sys.argv[3], 'w', encoding='utf-8') as f:
+    f.write(f'{mac_id} {mac_name}\n')
+PY
+elif command -v jq >/dev/null 2>&1; then
+  jq -er '.token' "$json_tmp" > "$mac_tmp"
+  jq -er '"\(.macaroon.id) \(.macaroon.name)"' "$json_tmp" > "$id_tmp"
+else
+  docker exec -i --user 1000:1000 "$container" jq -er '.token' < "$json_tmp" > "$mac_tmp"
+  docker exec -i --user 1000:1000 "$container" jq -er '"\(.macaroon.id) \(.macaroon.name)"' < "$json_tmp" > "$id_tmp"
+fi
+
+grep -Eq '^[0-9a-fA-F]+$' "$mac_tmp" || { echo 'Extracted macaroon token is not valid hex.' >&2; exit 1; }
+test -s "$id_tmp"
+
+chmod 600 "$mac_tmp" "$id_tmp" "$cert_tmp"
+ln "$mac_tmp" "$base/ldk-server.macaroon"
+mv -f "$id_tmp" "$base/ldk-macaroon-id"
+mv -f "$cert_tmp" "$base/ldk-tls.crt"
+
+if [ "$(id -u)" = 0 ]; then
+  chown 1000:1000 "$base/ldk-server.macaroon" "$base/ldk-macaroon-id" "$base/ldk-tls.crt"
+fi
+
+if command -v openssl >/dev/null 2>&1; then
+  san="$(openssl x509 -in "$base/ldk-tls.crt" -noout -ext subjectAltName 2>/dev/null || true)"
+  if [ -n "$san" ] && ! printf '%s\n' "$san" | grep -Fq "DNS:${container_name}"; then
+    echo "Warning: $base/ldk-tls.crt does not list DNS:${container_name} in subjectAltName." >&2
+    echo "Detected SANs: $san" >&2
+  fi
+fi
+
+mac_id="$(awk '{print $1}' "$base/ldk-macaroon-id")"
+echo "Saved restricted ldk-server macaroon (id: $mac_id) and TLS certificate."
+echo 'Add these lines to data/coordinator/settings.env (and remove any LND_* or NWC_URI lines):'
+echo ''
+echo "LDK_SERVER_HOST=${container_name}"
+echo "LDK_SERVER_PORT=${ldk_port}"
+echo 'LDK_SERVER_CERT_PATH=/state/ldk-tls.crt'
+echo 'LDK_SERVER_MACAROON_PATH=/state/ldk-server.macaroon'
+echo ''
+echo 'Trading remains disabled until data/coordinator/ENABLED exists and BitBlik Coordinator is restarted.'
