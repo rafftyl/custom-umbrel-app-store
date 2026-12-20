@@ -2,26 +2,27 @@ manifestVersion: 1
 id: rafftyl-custom-store-bitblik-coordinator
 category: bitcoin
 name: BitBlik Coordinator
-version: "0.13.0-umbrel.2"
+version: "0.13.0-umbrel.3"
 tagline: Coordinate BLIK and Lightning trades over Nostr
 description: >-
-  Run a BitBlik coordinator backed by your Umbrel Lightning Node, with a private
-  offers-monitoring dashboard. For x86-64 machines only.
+  Run a BitBlik coordinator backed by Allod (ldk-server), Umbrel Lightning Node
+  (LND), or NWC, with a private offers-monitoring dashboard. For x86-64 machines
+  only.
 
 
   The coordinator can spend Lightning funds and settle or cancel hold invoices.
   Installation starts PostgreSQL and the dashboard, but trading remains disabled
-  until you provision a restricted LND macaroon and explicitly enable it using
-  the instructions in the package README. The dashboard is not a setup wizard
-  or dispute-resolution console. It may show database errors before first activation.
+  until you provision credentials for your chosen Lightning backend and
+  explicitly enable it using the instructions in the package README. The
+  dashboard is not a setup wizard or dispute-resolution console. It may show
+  database errors before first activation.
 
 
   Back up the coordinator identity, settings and database together. Never run
   duplicate workers or reset payment records to retry a pending payment.
 developer: BitBlik
 website: https://bitblik.app
-dependencies:
-  - lightning
+dependencies: []
 repo: https://github.com/bit-blik/bitblik
 support: https://github.com/rafftyl/custom-umbrel-app-store/issues
 port: 28766
@@ -32,5 +33,6 @@ defaultPassword: ""
 submitter: rafftyl
 submission: https://github.com/rafftyl/custom-umbrel-app-store
 releaseNotes: >-
-  Adds an optional routing fee ceiling for new taker payouts. Existing payment
-  attempts retain their saved fee limits; see the package README.
+  Adds Allod (ldk-server) support using modern v2 request-bound macaroons and
+  drops the mandatory Umbrel Lightning Node dependency so operators can run
+  BitBlik with Allod, LND, or NWC; see the package README.

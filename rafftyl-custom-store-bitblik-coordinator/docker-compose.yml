@@ -28,7 +28,7 @@ services:
       retries: 12
 
   coordinator:
-    image: ghcr.io/rafftyl/bitblik-coordinator@sha256:23a8085b9754ebd673bf36bfe3a1b8195cae9518df79926ca54787f03a2a4fa9
+    image: ghcr.io/rafftyl/bitblik-coordinator@sha256:b6254410a8291a379fac182c9a9d7a77f83f0f3b3e1c2dfc938fbbdf8d0ce0f2
     platform: linux/amd64
     user: "1000:1000"
     init: true
@@ -41,17 +41,12 @@ services:
       DB_PORT: "5432"
       DB: bitblik
       DB_USER: bitblik
-      LND_HOST: ${APP_LIGHTNING_NODE_IP}
-      LND_PORT: ${APP_LIGHTNING_NODE_GRPC_PORT}
-      LND_CERT_PATH: /lnd/tls.cert
-      LND_MACAROON_PATH: /state/coordinator.macaroon
       FLOW_DIR: /app/flows
       SIMPLEX_CHAT_EXEC: ""
       SIGNAL_CLI_EXEC: ""
     volumes:
       - ${APP_DATA_DIR}/data/coordinator:/state
       - ${APP_DATA_DIR}/data/secrets/db-password:/secrets/db-password:ro
-      - ${APP_LIGHTNING_NODE_DATA_DIR}/tls.cert:/lnd/tls.cert:ro
       - ${APP_DATA_DIR}/hooks:/package:ro
     depends_on:
       postgres:

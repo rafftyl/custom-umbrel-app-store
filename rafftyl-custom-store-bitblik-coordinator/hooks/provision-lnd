@@ -10,9 +10,13 @@ case "$network" in mainnet|testnet|testnet4|signet|regtest) ;; *) echo 'Invalid 
 mapfile -t containers < <(docker ps -q --filter label=com.docker.compose.project=lightning --filter label=com.docker.compose.service=lnd)
 [ "${#containers[@]}" -eq 1 ] || { echo 'Expected exactly one running Umbrel lightning/lnd container.' >&2; exit 1; }
 container="${containers[0]}"
+container_name="$(docker inspect --format '{{.Name}}' "$container" | sed 's#^/##')"
 remote="/tmp/bitblik-macaroon-$(openssl rand -hex 12)"
 local_tmp=$(mktemp "$base/.macaroon.XXXXXX")
-trap 'rm -f "$local_tmp"; docker exec "$container" rm -f "$remote" >/dev/null 2>&1 || true' EXIT
+cert_tmp=$(mktemp "$base/.lnd-tls.XXXXXX")
+trap 'rm -f "$local_tmp" "$cert_tmp"; docker exec "$container" rm -f "$remote" >/dev/null 2>&1 || true' EXIT
+docker cp "$container:/data/.lnd/tls.cert" "$cert_tmp" >/dev/null
+grep -q 'BEGIN CERTIFICATE' "$cert_tmp" || { echo 'Copied /data/.lnd/tls.cert does not look like a PEM certificate.' >&2; exit 1; }
 # A distinct root key allows revocation without touching other apps.
 root_id=$((16#$(openssl rand -hex 4) + 1))
 echo 'Creating restricted credentials. These permit Lightning payments, not on-chain spending.'
@@ -31,11 +35,19 @@ docker exec --user 1000:1000 "$container" lncli \
 # This copies ONLY the newly baked token; no admin macaroon is copied.
 docker cp "$container:$remote" "$local_tmp" >/dev/null
 test -s "$local_tmp"
-chmod 600 "$local_tmp"
+chmod 600 "$local_tmp" "$cert_tmp"
 ln "$local_tmp" "$base/coordinator.macaroon"
+mv -f "$cert_tmp" "$base/lnd-tls.cert"
 printf '%s\n' "$root_id" > "$base/macaroon-root-key-id"
 chmod 600 "$base/macaroon-root-key-id"
 if [ "$(id -u)" = 0 ]; then
-  chown 1000:1000 "$base/coordinator.macaroon" "$base/macaroon-root-key-id"
+  chown 1000:1000 "$base/coordinator.macaroon" "$base/lnd-tls.cert" "$base/macaroon-root-key-id"
 fi
-echo 'Restricted macaroon saved. Trading is still disabled.'
+echo 'Restricted LND macaroon and TLS certificate saved. Add these lines to data/coordinator/settings.env:'
+echo ''
+echo "LND_HOST=${container_name}"
+echo 'LND_PORT=10009'
+echo 'LND_CERT_PATH=/state/lnd-tls.cert'
+echo 'LND_MACAROON_PATH=/state/coordinator.macaroon'
+echo ''
+echo 'Trading is still disabled until data/coordinator/ENABLED exists and BitBlik Coordinator is restarted.'
